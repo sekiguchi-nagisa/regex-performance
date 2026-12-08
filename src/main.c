@@ -16,7 +16,7 @@ static int data_len = 0;
 // Global timeout setting (default 1 second)
 double timeout_ms = 1000.0;
 
-/* maximum number of engines / patterns selectable with -e / -p */
+/* maximum number of engines / patterns / sets selectable with -e / -p / -s */
 #define SELECT_MAX 64
 
 struct engines {
@@ -75,7 +75,7 @@ static struct engines engines [] = {
 #endif
 };
 
-/* the built-in pattern set, measured when no -p option is given */
+/* original pattern set, measured when no -p / -s option is given */
 static char * default_regex [] = {
     "Twain",
     "(?i)Twain",
@@ -97,7 +97,63 @@ static char * default_regex [] = {
     "(.*?,){13}z"
 };
 
-/* patterns given with -p (repeatable). the built-in set is used when empty */
+/*
+ * ECMAScript / Unicode pattern set. The patterns are built on the `\p{...}` property escapes
+ * together with back references (`\1`, `\k<name>`), lookaround, named groups and other
+ * ECMAScript 2018+ syntax, so they exercise the Unicode property tables and the modern syntax of
+ * the Unicode-aware engines (SRELL, QuickJS, Hermes, Node.js and PCRE2 in UTF mode). The patterns
+ * stay within what those engines agree on; the ASCII-oriented engines (`std::regex`, most of
+ * Boost.Regex, the CTRE/YARA pattern tables) cannot compile many of them, which is reported by
+ * the harness as an unsupported pattern.
+ */
+static char * ecmascript_regex [] = {
+    "\\p{L}+",                         // any letter
+    "\\p{Lu}\\p{Ll}+",                 // a capitalised word
+    "\\p{Lu}{2,}",                     // an acronym
+    "\\p{Ll}\\p{Lu}",                  // camel case boundary
+    "\\p{Nd}+",                        // any decimal digit run
+    "\\p{Nd}+\\.\\p{Nd}+",             // decimal number
+    "\\p{Zs}{3,}",                     // runs of horizontal white space
+    "\\p{Pd}",                         // dash punctuation
+    "\\p{Po}{2,}",                     // runs of other punctuation
+    "\\p{Sc}",                         // currency symbol
+    "\\p{Ps}\\p{Lu}\\p{Ll}+\\p{Pe}",   // parenthesised capitalised word
+    "\\p{L}+\\p{Nd}+",                 // letter run followed by a digit run
+    "\\p{L}{12,}",                     // long words
+    "\\p{L}+ing",                      // words ending in 'ing'
+    "\\b\\p{Lu}\\p{Ll}+\\b",           // capitalised word between word boundaries
+    "\\p{Lu}[\\p{L}]*\\p{Lu}",         // word with two capitals
+    "(?<=\\s)\\p{Lu}\\p{Ll}+",         // lookbehind: capitalised word after white space
+    "(?<word>\\p{L}+)(?=\\s)",         // named group with lookahead
+    "\\n\\p{Lu}\\p{Ll}+\\p{Zs}",       // capitalised word at the start of a line
+    "(\\p{L})\\1",                     // a doubled letter
+    "(\\p{L}{2})\\1",                  // a doubled two-letter sequence
+    "(\\p{Nd})\\1",                    // a doubled digit
+    "(?<ch>\\p{L})\\k<ch>",            // doubled letter via a named backreference
+    "\\b(\\p{L}+)\\s+\\1\\b",          // the same word twice in a row
+    "(\\p{L})(\\p{L})\\2\\1",          // a two-letter sequence mirrored
+    "(\\p{L}{2})\\p{L}*\\1",           // a two-letter sequence repeated later in the word
+    "(\\p{L})\\1\\p{L}*\\1",           // a letter repeated twice
+    "\\b(\\p{L}{3,})\\b.{0,20}\\b\\1\\b",  // the same long word close by on the same line
+};
+
+/* the built-in pattern sets, selectable with -s */
+struct pattern_sets {
+    char * name;
+    char ** regex;
+    int count;
+};
+
+#define ARRAY_LEN(a) ((int) (sizeof(a) / sizeof(a[0])))
+
+static struct pattern_sets pattern_sets [] = {
+    {.name = "default",    .regex = default_regex,    .count = ARRAY_LEN(default_regex)},
+    {.name = "ecmascript", .regex = ecmascript_regex, .count = ARRAY_LEN(ecmascript_regex)},
+    /* special name: every pattern of the sets above */
+    {.name = "all",        .regex = NULL,             .count = 0}
+};
+
+/* patterns selected with -s / -p (repeatable). the default set is used when both are empty */
 static char * patterns [SELECT_MAX];
 static int pattern_count = 0;
 
@@ -126,6 +182,68 @@ static void print_engines(FILE * f)
         fprintf(f, " %s", engines[iter].name);
     }
     fputc('\n', f);
+}
+
+static struct pattern_sets * find_pattern_set(char const * name)
+{
+    int iter;
+
+    for (iter = 0; iter < ARRAY_LEN(pattern_sets); iter++) {
+        if (strcmp(pattern_sets[iter].name, name) == 0) {
+            return &pattern_sets[iter];
+        }
+    }
+    return NULL;
+}
+
+static void print_pattern_sets(FILE * f)
+{
+    int iter;
+
+    fprintf(f, "available pattern sets:");
+    for (iter = 0; iter < ARRAY_LEN(pattern_sets); iter++) {
+        fprintf(f, " %s", pattern_sets[iter].name);
+    }
+    fputc('\n', f);
+}
+
+/* append a pattern unless it is already selected, so repeating a set with -s or naming a
+   pattern with -p does not measure it twice. Returns 1 if the pattern was added. */
+static int add_pattern(char * pattern)
+{
+    int iter;
+
+    for (iter = 0; iter < pattern_count; iter++) {
+        if (strcmp(patterns[iter], pattern) == 0) {
+            return 1;
+        }
+    }
+    if (pattern_count == SELECT_MAX) {
+        fprintf(stderr, "Too many patterns selected (max: %d).\n", SELECT_MAX);
+        return -1;
+    }
+    patterns[pattern_count++] = pattern;
+    return 1;
+}
+
+/* append every pattern of `set` (recursively for the special "all" set) */
+static void add_pattern_set(struct pattern_sets * set)
+{
+    int iter;
+
+    if (set->regex == NULL) { /* the special "all" set */
+        for (iter = 0; iter < ARRAY_LEN(pattern_sets); iter++) {
+            if (pattern_sets[iter].regex != NULL) {
+                add_pattern_set(&pattern_sets[iter]);
+            }
+        }
+        return;
+    }
+    for (iter = 0; iter < set->count; iter++) {
+        if (add_pattern(set->regex[iter]) < 0) {
+            exit(EXIT_FAILURE);
+        }
+    }
 }
 
 void cleanup_data(void)
@@ -458,6 +576,17 @@ void printResult(char * name, struct result * res)
     fflush(stdout);
 }
 
+/*
+ * Whether `res` holds a comparable measurement. An adapter which cannot compile the pattern
+ * reports FAILURE_TIME_MS and 0 matches (see cppstd.cpp, boost.cpp, srell.cpp, ctre.cpp,
+ * yara.c), which must not be mistaken for a valid result of 0 matches while validating: it is
+ * an unsupported pattern for that engine, not an engine which disagrees with the others.
+ */
+static int measurement_is_valid(struct result const * res)
+{
+    return res->time > 0 && res->time != FAILURE_TIME_MS;
+}
+
 int validate_results(char* pattern, struct result* results, char** engine_names, int num_engines)
 {
     int reference_matches = -1;
@@ -467,7 +596,7 @@ int validate_results(char* pattern, struct result* results, char** engine_names,
 
     // Find a reference match count from the first successful engine
     for (int i = 0; i < num_engines; i++) {
-        if (results[i].time > 0) { // Engine succeeded
+        if (measurement_is_valid(&results[i])) { // Engine succeeded
             if (reference_matches == -1) {
                 reference_matches = results[i].matches;
                 reference_engine = engine_names[i];
@@ -491,7 +620,7 @@ int validate_results(char* pattern, struct result* results, char** engine_names,
 
     // Compare all successful engines against reference
     for (int i = 0; i < num_engines; i++) {
-        if (results[i].time > 0) { // Engine succeeded
+        if (measurement_is_valid(&results[i])) { // Engine succeeded
             if (results[i].matches != reference_matches) {
                 fprintf(stderr, "VALIDATION ERROR: Pattern '%s' - %s found %d matches, %s found %d matches\n",
                         pattern, engine_names[i], results[i].matches,
@@ -581,7 +710,7 @@ int main(int argc, char **argv)
     int repeat = 5;
     int c = 0;
 
-    while ((c = getopt(argc, argv, "n:e:p:hvf:o:t:")) != -1) {
+    while ((c = getopt(argc, argv, "n:e:p:s:hvf:o:t:")) != -1) {
         switch (c) {
             case 'f':
                 file = optarg;
@@ -616,12 +745,20 @@ int main(int argc, char **argv)
                 break;
             }
             case 'p':
-                if (pattern_count == SELECT_MAX) {
-                    fprintf(stderr, "Too many -p options (max: %d).\n", SELECT_MAX);
+                if (add_pattern(optarg) < 0) {
                     exit(EXIT_FAILURE);
                 }
-                patterns[pattern_count++] = optarg;
                 break;
+            case 's': {
+                struct pattern_sets * set = find_pattern_set(optarg);
+                if (set == NULL) {
+                    fprintf(stderr, "Unknown pattern set: '%s'\n", optarg);
+                    print_pattern_sets(stderr);
+                    exit(EXIT_FAILURE);
+                }
+                add_pattern_set(set);
+                break;
+            }
             case 't':
                 timeout_ms = atof(optarg) * 1000.0; // Convert seconds to milliseconds
                 if (timeout_ms <= 0) {
@@ -639,11 +776,13 @@ int main(int argc, char **argv)
                 printf("  -n\tSet number of repetitions. Default: 5\n");
                 printf("  -e\tBenchmark only the specified engine. Can be repeated.\n");
                 printf("  -p\tBenchmark only the specified pattern. Can be repeated.\n");
+                printf("  -s\tBenchmark the specified pattern set. Can be repeated.\n");
                 printf("  -o\tWrite measured data into CSV file.\n");
                 printf("  -t\tSet timeout in seconds. Default: 1.0\n");
                 printf("  -v\tGet the application version and build date.\n");
                 printf("  -h\tPrint this help message\n\n");
                 print_engines(stdout);
+                print_pattern_sets(stdout);
                 exit(EXIT_SUCCESS);
         }
     }
@@ -669,16 +808,14 @@ int main(int argc, char **argv)
         fprintf(stderr, "No regex engine is enabled.\n");
     }
 
-    /* without -e/-p, every registered engine and the built-in pattern set is measured */
+    /* without -e, every registered engine is measured. without -s/-p, the default set is used */
     if (selected_engine_count == 0) {
         for (int iter = 0; iter < ENGINE_COUNT; iter++) {
             selected_engines[selected_engine_count++] = &engines[iter];
         }
     }
     if (pattern_count == 0) {
-        for (int iter = 0; iter < (int) (sizeof(default_regex)/sizeof(default_regex[0])); iter++) {
-            patterns[pattern_count++] = default_regex[iter];
-        }
+        add_pattern_set(find_pattern_set("default"));
     }
 
     /* the number of selected patterns is only known at runtime, so keep the table
@@ -706,6 +843,11 @@ int main(int argc, char **argv)
         total_validation_errors += errors;
 
         for (int iiter = 0; iiter < selected_engine_count; iiter++) {
+            /* an engine which cannot compile the pattern reports FAILURE_TIME_MS; it did not
+               measure anything, so it must not be added to the total time or memory */
+            if (!measurement_is_valid(&row[iiter])) {
+                continue;
+            }
             engine_results[iiter].time += row[iiter].time;
             engine_results[iiter].score += row[iiter].score;
             engine_results[iiter].mem_instance += row[iiter].mem_instance;
@@ -768,7 +910,7 @@ int main(int argc, char **argv)
     for (int e = 0; e < selected_engine_count; e++) {
         for (int r = 0; r < pattern_count; r++) {
             struct result * row = &results[r * RESULT_COLS];
-            if (row[e].time > 0 && row[e].memory_peak_kb > 0) {
+            if (measurement_is_valid(&row[e]) && row[e].memory_peak_kb > 0) {
                 avg_memory[e] += row[e].memory_delta_kb;
                 avg_time[e] += row[e].time;
                 valid_results[e]++;

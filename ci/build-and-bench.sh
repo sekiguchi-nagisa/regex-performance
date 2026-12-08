@@ -96,20 +96,24 @@ if [ "$missing" -ne 0 ]; then
 fi
 
 mkdir -p "$OUTPUT_DIR"
-CSV="$OUTPUT_DIR/results.csv"
-LOG="$OUTPUT_DIR/benchmark.log"
 
-log "running the benchmark (repeat: $REPEAT)"
-args=(-f "$ROOT_DIR/3200.txt" -n "$REPEAT" -o "$CSV")
-for engine in "${ENGINES[@]}"; do
-    args+=(-e "$engine")
-done
-"$BINARY" "${args[@]}" 2>&1 | tee "$LOG"
+# run_bench <set> <csv> <log>: measure every engine against one built-in pattern set and fail if
+# a column of the CSV holds no valid time at all. `-s default` is passed explicitly so that the
+# first run keeps measuring exactly the patterns it always has.
+run_bench() {
+    local set=$1 csv=$2 log=$3
 
-# every engine has a "<engine> [ms]" column; a column without a single valid time means the engine
-# failed or timed out on every pattern, which the summary alone does not report
-log "verifying the benchmark results"
-python3 - "$CSV" "${ENGINES[@]}" <<'PY'
+    log "running the benchmark set '$set' (repeat: $REPEAT)"
+    local args=(-f "$ROOT_DIR/3200.txt" -n "$REPEAT" -s "$set" -o "$csv")
+    for engine in "${ENGINES[@]}"; do
+        args+=(-e "$engine")
+    done
+    "$BINARY" "${args[@]}" 2>&1 | tee "$log"
+
+    # every engine has a "<engine> [ms]" column; a column without a single valid time means the
+    # engine failed or timed out on every pattern, which the summary alone does not report
+    log "verifying the '$set' results"
+    python3 - "$csv" "${ENGINES[@]}" <<'VERIFY'
 import csv
 import sys
 
@@ -129,10 +133,21 @@ for engine in engines:
     if not measured:
         failed.append(f"{engine}: no pattern was measured")
 
+# a pattern is measured when any engine reports a valid time for it. This catches a set which was
+# not selected at all (every row unsupported), which the per-engine check above cannot.
+for row in rows:
+    times = [float(row[f"{engine} [ms]"]) for engine in engines]
+    if not [t for t in times if 0 < t < 999999]:
+        failed.append(f"pattern '{row['regex']}' was not measured by any engine")
+
 if failed:
     for message in failed:
         print(f"error: {message}", file=sys.stderr)
     sys.exit(1)
-PY
+VERIFY
+}
+
+run_bench default "$OUTPUT_DIR/results.csv" "$OUTPUT_DIR/benchmark.log"
+run_bench ecmascript "$OUTPUT_DIR/results-ecmascript.csv" "$OUTPUT_DIR/benchmark-ecmascript.log"
 
 log "results written to $OUTPUT_DIR"

@@ -163,6 +163,34 @@ single engine is measured without building all of them:
 ./src/regex_perf -f ./3200.txt -e srell -p 'Twain' -p '\p{Sm}'
 ```
 
+### Benchmark sets
+
+The patterns are grouped into the named sets listed by `-h`, and `-s NAME` selects one of them:
+
+| set          | contents                                                                   |
+|--------------|----------------------------------------------------------------------------|
+| `default`    | the original 18-pattern set, used when no `-s` / `-p` is given             |
+| `ecmascript` | 28 Unicode / ECMAScript patterns built on `\p{...}`, backreferences and modern syntax |
+| `all`        | every pattern of the sets above                                            |
+
+`-s` can be repeated and combined with `-p`; a pattern already selected is skipped, so repeating a
+set or naming one of its patterns with `-p` does not measure it twice:
+
+```bash
+./src/regex_perf -f ./3200.txt -s ecmascript
+./src/regex_perf -f ./3200.txt -s default -s ecmascript -e quickjs -e nodejs
+```
+
+The `ecmascript` set targets the Unicode-aware engines (SRELL, QuickJS, Hermes, Node.js and PCRE2).
+It relies on property escapes (`\p{L}`, `\p{Lu}`, `\p{Nd}`, `\p{Sc}`, ...), lookaround, named
+groups and backreferences (`(\p{L})\1`, `(?<ch>\p{L})\k<ch>`), which those engines accept;
+`std::regex`, Boost.Regex and CTRE cannot compile most of them.
+An engine that cannot compile a pattern reports the `999999` time and is left out of the
+cross-engine validation instead of being counted as a discrepancy, so it simply shows `999999` for
+the unsupported patterns. An engine whose Unicode property table differs (Boost.Regex accepts some
+of the patterns with a different set of code points) is still reported, since that is a real
+discrepancy.
+
 ## Continuous integration
 
 `.github/workflows/benchmark-ci.yml` builds the QuickJS, Boost.Regex, Hermes, PCRE2, SRELL and
@@ -183,9 +211,10 @@ ci/build-and-bench.sh
 `ci/build-deps.sh` is incremental: engines whose build artifacts already exist are skipped, which
 is also how the workflow reuses its dependency cache. The revisions are pinned with the
 `QUICKJS_REF`, `SRELL_REF`, `PCRE2_REF`, `HERMES_REF` and `BOOST_VERSION` environment variables, so
-a newer engine can be tried without editing the script. `ci/build-and-bench.sh` writes
-`ci-results/results.csv` and `ci-results/benchmark.log`, and fails if one of the six engines is
-missing from the binary or was not measured at all. Both directories are git-ignored.
+a newer engine can be tried without editing the script. `ci/build-and-bench.sh` measures both the
+`default` and the `ecmascript` set: it writes `ci-results/results.csv` / `benchmark.log` and
+`ci-results/results-ecmascript.csv` / `benchmark-ecmascript.log`, and fails if one of the six
+engines is missing from the binary or was not measured at all. Both directories are git-ignored.
 
 ## Memory measurement
 

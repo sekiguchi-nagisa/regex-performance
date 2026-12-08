@@ -14,6 +14,10 @@ extern "C" {
 
 // Global timeout setting (in milliseconds)
 extern double timeout_ms;
+
+/* an engine which cannot compile a pattern reports this time (see validate_results) */
+#define FAILURE_TIME_MS 999999
+
 #define CHECK_TIMEOUT(start_time) \
     do { \
         TIME_TYPE now; \

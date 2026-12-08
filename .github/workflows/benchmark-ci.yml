@@ -91,4 +91,6 @@ jobs:
           path: |
             ci-results/results.csv
             ci-results/benchmark.log
+            ci-results/results-ecmascript.csv
+            ci-results/benchmark-ecmascript.log
           if-no-files-found: warn
