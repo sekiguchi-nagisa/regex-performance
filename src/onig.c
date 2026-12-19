@@ -10,15 +10,19 @@ int onig_find_all(char* pattern, char* subject, int subject_len, int repeat, str
 	regex_t* reg;
 	OnigRegion *region;
 	TIME_TYPE start, end;
+	TIME_TYPE compile_start, compile_end;
 	unsigned char *ptr;
 	int res, len, found = 0;
 
+	GET_TIME(compile_start);
 	res = onig_new(&reg, (unsigned char *)pattern, (unsigned char *)pattern + strlen((char* )pattern),
 		ONIG_OPTION_DEFAULT, ONIG_ENCODING_ASCII, ONIG_SYNTAX_DEFAULT, NULL);
+	GET_TIME(compile_end);
 	if (res != ONIG_NORMAL) {
 		printf("Onig compilation failed\n");
 		return -1;
 	}
+	result->compile_time = TIME_DIFF_IN_MS(compile_start, compile_end);
 	region = onig_region_new();
 	if (!region) {
 		printf("Cannot allocate region\n");

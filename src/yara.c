@@ -78,6 +78,7 @@ int yara_find_all(char* pattern, char* subject, int subject_len, int repeat, str
   if (strlen(rule_file) == 0)
   {
     res->time = 999999;
+    res->compile_time = 0;
     res->time_sd = 0;
     res->matches = 0;
   }
@@ -87,8 +88,12 @@ int yara_find_all(char* pattern, char* subject, int subject_len, int repeat, str
 
     yr_initialize();
     yr_compiler_create(&compiler);
+    TIME_TYPE compile_start, compile_end;
+    GET_TIME(compile_start);
     yr_compiler_add_file(compiler, fh, NULL, NULL);
     yr_compiler_get_rules(compiler, &rules);
+    GET_TIME(compile_end);
+    res->compile_time = TIME_DIFF_IN_MS(compile_start, compile_end);
 
     double * times = calloc(repeat, sizeof(double));
     int const times_len = repeat;

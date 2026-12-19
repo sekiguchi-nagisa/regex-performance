@@ -30,6 +30,7 @@ extern double timeout_ms;
 struct result {
     int score;
     double time;
+    double compile_time;  // time to compile / generate the pattern
     double time_sd;
     double confidence_95_lower;
     double confidence_95_upper;

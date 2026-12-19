@@ -50,7 +50,11 @@ extern "C" int srell_find_all(char *pattern, char *subject, int subject_len, int
   memory_tracker_init();
   const size_t memBase = memory_tracker_live();
   try {
+    TIME_TYPE compile_start = 0, compile_end = 0;
+    GET_TIME(compile_start);
     srell::u8cregex rx(pattern, srell::regex_constants::optimize);
+    GET_TIME(compile_end);
+    res->compile_time = TIME_DIFF_IN_MS(compile_start, compile_end);
     /* the compiled regex instance (SRELL keeps the compiled program inside the object). The
      * tracker only observes the heap, so the part of the instance which lives in this frame (the
      * regex object itself) is added explicitly. */
@@ -77,6 +81,7 @@ extern "C" int srell_find_all(char *pattern, char *subject, int subject_len, int
   } catch (std::exception &ex) {
     fprintf(stderr, "Exception thrown compiling regex [%s]: %s\n", pattern, ex.what());
     res->time = 999999;
+    res->compile_time = 0;
     res->time_sd = 0;
     res->matches = 0;
     res->mem_instance = 0;

@@ -39,14 +39,19 @@ static int search_all_re2(void* obj, char* subject, int subject_len)
 
 extern "C" int re2_find_all(char* pattern, char* subject, int subject_len, int repeat, struct result * res)
 {
+    TIME_TYPE compile_start, compile_end;
+    GET_TIME(compile_start);
     void * obj = get_re2_object(pattern);
-    TIME_TYPE start, end = 0;
-    int found = 0;
+    GET_TIME(compile_end);
 
     if (!obj) {
         printf("RE2 compilation failed\n");
         return -1;
     }
+    res->compile_time = TIME_DIFF_IN_MS(compile_start, compile_end);
+
+    TIME_TYPE start, end = 0;
+    int found = 0;
 
     double * times = (double*) std::calloc(repeat, sizeof(double));
     int const times_len = repeat;

@@ -56,7 +56,7 @@
  * always compiled with the `u` (Unicode) flag, matching what the other Unicode engines do.
  *
  * Output (single line):
- *   `RESULT <matches> <t0> <t1> ...` on success (times in milliseconds),
+ *   `RESULT <matches> <compile_ms> <t0> <t1> ...` on success (times in milliseconds),
  *   `ERROR <message>` if the pattern cannot be compiled or the scan throws.
  */
 static const char *const NODEJS_SCRIPT = R"NODEJS(
@@ -72,12 +72,14 @@ if (pattern.length >= 4 && pattern[0] === "(" && pattern[1] === "?" && pattern[3
   pattern = pattern.slice(4);
 }
 let re;
+const compileStart = performance.now();
 try {
   re = new RegExp(pattern, flags);
 } catch (e) {
   process.stdout.write("ERROR " + e.message + "\n");
   process.exit(0);
 }
+const compileMs = performance.now() - compileStart;
 const subject = fs.readFileSync(0, "utf8");
 let matches = 0;
 const times = [];
@@ -93,7 +95,7 @@ try {
   process.stdout.write("ERROR " + e.message + "\n");
   process.exit(0);
 }
-process.stdout.write("RESULT " + matches + " " + times.map((t) => t.toFixed(6)).join(" ") + "\n");
+process.stdout.write("RESULT " + matches + " " + compileMs.toFixed(6) + " " + times.map((t) => t.toFixed(6)).join(" ") + "\n");
 )NODEJS";
 
 /** Write the whole buffer, retrying short writes. Returns false on error. */
@@ -230,6 +232,16 @@ extern "C" int nodejs_find_all(char *pattern, char *subject, int subject_len, in
     return -1;
   }
   p = endPtr;
+
+  while (*p == ' ') {
+    p++;
+  }
+  const double compileMs = strtod(p, &endPtr);
+  if (endPtr == p) {
+    return -1;
+  }
+  p = endPtr;
+  res->compile_time = compileMs;
 
   double *times = static_cast<double *>(calloc(static_cast<size_t>(repeat), sizeof(double)));
   if (times == nullptr) {

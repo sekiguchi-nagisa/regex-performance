@@ -172,6 +172,7 @@ static int pcre2FindAll(char *pattern, char *subject, int subject_len, int repea
     int errCode = 0;
     PCRE2_SIZE errOffset = 0;
     pcre2_jit_stack *stack = NULL;
+    double compileTime = 0.0;
 
     memory_tracker_init();
     const size_t memBase = memory_tracker_live();
@@ -182,8 +183,12 @@ static int pcre2FindAll(char *pattern, char *subject, int subject_len, int repea
         return -1;
     }
     pcre2_set_newline(compCtx, PCRE2_NEWLINE_ANYCRLF);
+    TIME_TYPE compileStart = 0, compileEnd = 0;
+    GET_TIME(compileStart);
     pcre2_code *re = pcre2_compile((PCRE2_SPTR)pattern, PCRE2_ZERO_TERMINATED,
                                    PCRE2_MULTILINE | PCRE2_UTF, &errCode, &errOffset, compCtx);
+    GET_TIME(compileEnd);
+    compileTime = TIME_DIFF_IN_MS(compileStart, compileEnd);
     pcre2_compile_context_free(compCtx);
     if (!re) {
         printf("PCRE2 compilation failed at offset %d: [%d]\n", (int)errOffset, errCode);
@@ -199,7 +204,12 @@ static int pcre2FindAll(char *pattern, char *subject, int subject_len, int repea
         return -1;
     }
     if (useJit) {
-        if (pcre2_jit_compile(re, PCRE2_JIT_COMPLETE) != 0) {
+        TIME_TYPE jitStart = 0, jitEnd = 0;
+        GET_TIME(jitStart);
+        const int jitRc = pcre2_jit_compile(re, PCRE2_JIT_COMPLETE);
+        GET_TIME(jitEnd);
+        compileTime += TIME_DIFF_IN_MS(jitStart, jitEnd);
+        if (jitRc != 0) {
             printf("PCRE2 JIT compilation failed\n");
             pcre2_match_context_free(matchCtx);
             pcre2_code_free(re);
@@ -214,6 +224,8 @@ static int pcre2FindAll(char *pattern, char *subject, int subject_len, int repea
         }
         pcre2_jit_stack_assign(matchCtx, NULL, stack);
     }
+
+    res->compile_time = compileTime;
 
     pcre2_match_data *matchData = pcre2_match_data_create(PCRE2_MAX_CAPTURES, NULL);
     if (!matchData) {

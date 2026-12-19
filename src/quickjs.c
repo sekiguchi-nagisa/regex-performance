@@ -207,7 +207,11 @@ extern int quickjs_find_all(char *pattern, char *subject, int subject_len, int r
 
     const char *pat = skipInlineFlags(pattern, &flags);
     errMsg[0] = '\0';
+    TIME_TYPE compileStart = 0, compileEnd = 0;
+    GET_TIME(compileStart);
     bytecode = lre_compile(&bytecodeLen, errMsg, sizeof(errMsg), pat, strlen(pat), flags, NULL);
+    GET_TIME(compileEnd);
+    res->compile_time = TIME_DIFF_IN_MS(compileStart, compileEnd);
     if (!bytecode) {
         printf("QuickJS compilation failed: %s (%s)\n", pattern, errMsg);
         return -1;

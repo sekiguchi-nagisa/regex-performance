@@ -216,6 +216,24 @@ a newer engine can be tried without editing the script. `ci/build-and-bench.sh` 
 `ci-results/results-ecmascript.csv` / `benchmark-ecmascript.log`, and fails if one of the six
 engines is missing from the binary or was not measured at all. Both directories are git-ignored.
 
+## Compile time measurement
+
+Besides the execution time and the memory usage, every adapter measures how long it takes to
+compile / generate the pattern into the engine's internal form (for `pcre-jit` this includes the
+JIT compilation). It is reported as `compile: X ms` next to the timings and in the total results,
+and is written to the CSV as the `<engine> [compile_ms]` column:
+
+```c
+TIME_TYPE compile_start, compile_end;
+GET_TIME(compile_start);
+/* compile / generate the pattern */
+GET_TIME(compile_end);
+res->compile_time = TIME_DIFF_IN_MS(compile_start, compile_end);
+```
+
+The `compile_time` is measured once per pattern (not repeated), so it is a single sample rather
+than an average. `ctre` compiles its patterns at C++ compile time and therefore reports `0`.
+
 ## Memory measurement
 
 Every adapter that links the engine into the benchmark executable also reports the memory usage

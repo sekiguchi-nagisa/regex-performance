@@ -12,13 +12,17 @@ int tre_find_all(char* pattern, char* subject, int subject_len, int repeat, stru
 	char *ptr;
 	int len;
 	TIME_TYPE start, end;
+	TIME_TYPE compile_start, compile_end;
 	int found = 0;
 
+	GET_TIME(compile_start);
 	err_val = tre_regcomp(&regex, pattern, REG_EXTENDED | REG_NEWLINE);
+	GET_TIME(compile_end);
 	if (err_val != 0) {
 		printf("TRE compilation failed with error %d\n", err_val);
 		return -1;
 	}
+	res->compile_time = TIME_DIFF_IN_MS(compile_start, compile_end);
 
     double * times = calloc(repeat, sizeof(double));
     int const times_len = repeat;

@@ -18,15 +18,19 @@ static int eventHandler(UNUSED unsigned int  id,
 int hs_find_all(char * pattern, char * subject, int subject_len, int repeat, struct result * res)
 {
     TIME_TYPE start, end;
+    TIME_TYPE compile_start, compile_end;
 
     hs_database_t * database;
     hs_compile_error_t * compile_err;
+    GET_TIME(compile_start);
     if (hs_compile(pattern, HS_FLAG_DOTALL | HS_FLAG_MULTILINE | HS_FLAG_SOM_LEFTMOST, HS_MODE_BLOCK, NULL, &database, &compile_err) != HS_SUCCESS) {
         fprintf(stderr, "ERROR: Unable to compile pattern \"%s\": %s\n",
                 pattern, compile_err->message);
         hs_free_compile_error(compile_err);
         return -1;
     }
+    GET_TIME(compile_end);
+    res->compile_time = TIME_DIFF_IN_MS(compile_start, compile_end);
 
     hs_scratch_t * scratch = NULL;
     if (hs_alloc_scratch(database, &scratch) != HS_SUCCESS) {

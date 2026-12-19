@@ -53,6 +53,8 @@ extern "C" int ctre_find_all(char *pattern, char *subject, int subject_len, int 
     RegexMap::const_iterator it = remap.find(pattern);
     if (it != remap.end())
     {
+        /* CTRE compiles the pattern at C++ compile time, so there is no runtime compilation. */
+        res->compile_time = 0;
 
         double *times = (double *)std::calloc(repeat, sizeof(double));
         int const times_len = repeat;
@@ -74,6 +76,7 @@ extern "C" int ctre_find_all(char *pattern, char *subject, int subject_len, int 
     else
     {
         res->time = 999999;
+        res->compile_time = 0;
         res->time_sd = 0;
         res->matches = 0;
     }

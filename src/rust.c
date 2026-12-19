@@ -7,13 +7,17 @@
 int rust_find_all(char * pattern, char * subject, int subject_len, int repeat, struct result * res)
 {
     TIME_TYPE start, end;
+    TIME_TYPE compile_start, compile_end;
     int found = 0;
 
+    GET_TIME(compile_start);
     struct Regex const * regex_hdl = regex_new(pattern);
+    GET_TIME(compile_end);
     if (regex_hdl == NULL) {
         fprintf(stderr, "ERROR: Unable to compile pattern \"%s\"\n", pattern);
         return -1;
     }
+    res->compile_time = TIME_DIFF_IN_MS(compile_start, compile_end);
 
     double * times = calloc(repeat, sizeof(double));
     int const times_len = repeat;
@@ -39,14 +43,18 @@ int rust_find_all(char * pattern, char * subject, int subject_len, int repeat, s
 int regress_find_all(char *pattern, char *subject, int subject_len, int repeat, struct result *res)
 {
     TIME_TYPE start, end;
+    TIME_TYPE compile_start, compile_end;
     int found = 0;
 
+    GET_TIME(compile_start);
     struct Regress const *regex_hdl = regress_new(pattern);
+    GET_TIME(compile_end);
     if (regex_hdl == NULL)
     {
         fprintf(stderr, "ERROR: Unable to compile pattern \"%s\"\n", pattern);
         return -1;
     }
+    res->compile_time = TIME_DIFF_IN_MS(compile_start, compile_end);
 
     double *times = calloc(repeat, sizeof(double));
     int const times_len = repeat;

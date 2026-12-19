@@ -354,6 +354,7 @@ void find_all(char* pattern, char* subject, int subject_len, int repeat, struct 
 
         if (ret == -1) {
             engine_results[iter].time = 0;
+            engine_results[iter].compile_time = 0;
             engine_results[iter].time_sd = 0;
             engine_results[iter].confidence_95_lower = 0;
             engine_results[iter].confidence_95_upper = 0;
@@ -374,7 +375,7 @@ void find_all(char* pattern, char* subject, int subject_len, int repeat, struct 
             engine_results[iter].samples_used = 0;
             engine_results[iter].mem_instance = 0;
             engine_results[iter].mem_runtime = 0;
-            printf("[%10s] time: TIMEOUT (>%.1f ms)\n", engine->name, timeout_ms);
+            printf("[%10s] time: TIMEOUT (>%.1f ms) compile: %.2f ms\n", engine->name, timeout_ms, engine_results[iter].compile_time);
         } else {
             printResult(engine->name, &(engine_results[iter]));
         }
@@ -567,11 +568,11 @@ void printResult(char * name, struct result * res)
         }
     }
 
-    fprintf(stdout, "[%10s] time: %7.1f ms [%6.1f-%6.1f] (±%4.1f%%)%s matches: %8d (n=%d)%s"
+    fprintf(stdout, "[%10s] time: %7.1f ms [%6.1f-%6.1f] (±%4.1f%%) compile: %7.2f ms%s matches: %8d (n=%d)%s"
                     " mem: %8zu B instance + %8zu B runtime\n",
             name, res->time,
             res->confidence_95_lower, res->confidence_95_upper,
-            cv, memory_info, res->matches, res->samples_used, stability,
+            cv, res->compile_time, memory_info, res->matches, res->samples_used, stability,
             res->mem_instance, res->mem_runtime);
     fflush(stdout);
 }
@@ -849,6 +850,7 @@ int main(int argc, char **argv)
                 continue;
             }
             engine_results[iiter].time += row[iiter].time;
+            engine_results[iiter].compile_time += row[iiter].compile_time;
             engine_results[iiter].score += row[iiter].score;
             engine_results[iiter].mem_instance += row[iiter].mem_instance;
             engine_results[iiter].mem_runtime += row[iiter].mem_runtime;
@@ -862,10 +864,10 @@ int main(int argc, char **argv)
             snprintf(memory_summary, sizeof(memory_summary), ", mem: %ld kB",
                      engine_results[iter].memory_rss_peak_kb);
         }
-        fprintf(stdout, "[%10s] time:  %7.1f ms, score: %6u points%s"
+        fprintf(stdout, "[%10s] time:  %7.1f ms, compile: %7.2f ms, score: %6u points%s"
                         " mem: %8zu B instance + %8zu B runtime\n",
                 selected_engines[iter]->name, engine_results[iter].time,
-                engine_results[iter].score, memory_summary,
+                engine_results[iter].compile_time, engine_results[iter].score, memory_summary,
                 engine_results[iter].mem_instance, engine_results[iter].mem_runtime);
     }
 
@@ -989,6 +991,9 @@ int main(int argc, char **argv)
             fprintf(f, "%s [ms];", selected_engines[iter]->name);
         }
         for (iter = 0; iter < selected_engine_count; iter++) {
+            fprintf(f, "%s [compile_ms];", selected_engines[iter]->name);
+        }
+        for (iter = 0; iter < selected_engine_count; iter++) {
             fprintf(f, "%s [sp];", selected_engines[iter]->name);
         }
         for (iter = 0; iter < selected_engine_count; iter++) {
@@ -1009,6 +1014,9 @@ int main(int argc, char **argv)
 
             for (iiter = 0; iiter < selected_engine_count; iiter++) {
                 fprintf(f, "%7.1f;", row[iiter].time);
+            }
+            for (iiter = 0; iiter < selected_engine_count; iiter++) {
+                fprintf(f, "%7.3f;", row[iiter].compile_time);
             }
             for (iiter = 0; iiter < selected_engine_count; iiter++) {
                 fprintf(f, "%d;", row[iiter].score);

@@ -189,14 +189,22 @@ extern "C" int hermes_find_all(char *pattern, char *subject, int subject_len, in
     const auto pattern16 = splitInlineFlags(pattern, flags);
     memory_tracker_init();
     const size_t memBase = memory_tracker_live();
+    TIME_TYPE compileStart, compileEnd;
+    GET_TIME(compileStart);
     Regex<UTF16RegexTraits> regex(llvh::ArrayRef<char16_t>(pattern16.data(), pattern16.size()),
                                   llvh::ArrayRef<char16_t>(flags.data(), flags.size()));
+    GET_TIME(compileEnd);
+    res->compile_time = TIME_DIFF_IN_MS(compileStart, compileEnd);
     if (!regex.valid()) {
         printf("Hermes compilation failed: %s (%s)\n", pattern,
                constants::messageForError(regex.getError()));
         return -1;
     }
+    TIME_TYPE bytecodeStart, bytecodeEnd;
+    GET_TIME(bytecodeStart);
     const auto bytecode = regex.compile();
+    GET_TIME(bytecodeEnd);
+    res->compile_time += TIME_DIFF_IN_MS(bytecodeStart, bytecodeEnd);
     /* the compiled bytecode is what the engine keeps for execution. The tracker only observes the
      * heap, so the parts of the instance which live in this frame (the compiler object with its
      * syntax tree and the bytecode vector itself, both alive during the scan) are added
